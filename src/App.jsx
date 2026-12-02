@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { initializeApp } from 'firebase/app';
 import {
-  getFirestore, collection, onSnapshot, doc, query, where
+  getFirestore, collection, onSnapshot, doc, query, where, setDoc
 } from 'firebase/firestore';
 import { getAuth, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
 import {
   Calendar, Users, X, Search, ChevronDown, ChevronUp,
-  MapPin, FileText, Copy, Lock, Key, ChevronRight, Loader2, Check
+  MapPin, FileText, Copy, Lock, Key, ChevronRight, Loader2, Check,
+  ShieldCheck, Plus, Trash2, Settings, ChevronsDown, ChevronsUp, ArrowLeftRight
 } from 'lucide-react';
 
 const firebaseConfig = {
@@ -24,6 +25,7 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 
 const appId = 'hasil-ceking-peserta-kokuo-v2';
+const ADMIN_PIN = '112233';
 const DAYS_OF_WEEK = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
 
 const DAY_THEMES = {
@@ -51,8 +53,13 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [guestPin, setGuestPin] = useState('123456');
   const [pinInput, setPinInput] = useState('');
+
+  // Status autentikasi & mode akses ('guest' | 'admin')
   const [isAuthenticatedGuest, setIsAuthenticatedGuest] = useState(() => {
     return !!localStorage.getItem('guest_schedule_pin_verified');
+  });
+  const [isAdmin, setIsAdmin] = useState(() => {
+    return localStorage.getItem('guest_schedule_pin_verified') === ADMIN_PIN;
   });
 
   const [masterList, setMasterList] = useState([]);
@@ -67,6 +74,13 @@ export default function App() {
   const [ppModal, setPpModal] = useState(null);
   const [profileModal, setProfileModal] = useState(null);
   const [toast, setToast] = useState(null);
+
+  // State khusus fitur Admin
+  const [assignModal, setAssignModal] = useState(null); // { day, shift: 'morning' | 'afternoon', loc }
+  const [assignSearch, setAssignSearch] = useState('');
+  const [isAdminSettingsOpen, setIsAdminSettingsOpen] = useState(false);
+  const [newGuestPinInput, setNewGuestPinInput] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
 
   const notify = (message, type = 'success') => {
     setToast({ message, type });
@@ -111,9 +125,12 @@ export default function App() {
       if (snap.exists()) {
         const latestPin = snap.data().guestPin || '123456';
         setGuestPin(latestPin);
+        setNewGuestPinInput(latestPin);
         const savedPin = localStorage.getItem('guest_schedule_pin_verified');
-        if (savedPin && savedPin !== latestPin && savedPin !== '1973') {
+        // Jangan keluarkan admin (112233) atau super PIN (1973) saat PIN tamu berubah
+        if (savedPin && savedPin !== latestPin && savedPin !== '1973' && savedPin !== ADMIN_PIN) {
           setIsAuthenticatedGuest(false);
+          setIsAdmin(false);
           localStorage.removeItem('guest_schedule_pin_verified');
           notify('Kode akses tamu telah diperbarui. Silakan masuk kembali.', 'error');
         }
@@ -136,8 +153,7 @@ export default function App() {
     };
 
     const masterCol = collection(db, 'artifacts', appId, 'public', 'data', 'master_list');
-    const activeQuery = query(masterCol, where('status', '==', 'aktif'));
-    const unsubMaster = onSnapshot(activeQuery, (snap) => {
+    const unsubMaster = onSnapshot(masterCol, (snap) => {
       setMasterList(snap.docs.map(d => ({ id: d.id, ...d.data() })));
       masterReady = true;
       finishLoading();
@@ -168,8 +184,10 @@ export default function App() {
     const byKey = new Map();
     const byName = new Map();
     masterList.forEach(item => {
-      byKey.set(`${item.name}|${item.location || 'Tc Jakarta'}`, item);
-      byName.set(item.name, item);
+      if (item.status === 'aktif') {
+        byKey.set(`${item.name}|${item.location || 'Tc Jakarta'}`, item);
+        byName.set(item.name, item);
+      }
     });
     return { byKey, byName };
   }, [masterList]);
@@ -181,32 +199,194 @@ export default function App() {
     return lookupMaps.byKey.get(`${parsed.name}|${parsed.location}`) || null;
   };
 
-  const availableLocations = useMemo(() => {
-    return [...new Set(['Tc Jakarta', ...masterList.map(m => m.location).filter(Boolean)])].sort();
+  const activeMasterList = useMemo(() => {
+    return masterList.filter(m => m.status === 'aktif');
   }, [masterList]);
+
+  const availableLocations = useMemo(() => {
+    return [...new Set(['Tc Jakarta', ...activeMasterList.map(m => m.location).filter(Boolean)])].sort();
+  }, [activeMasterList]);
 
   const handleGuestLogin = (e) => {
     e.preventDefault();
-    if (pinInput.trim() === guestPin || pinInput.trim() === '1973') {
-      localStorage.setItem('guest_schedule_pin_verified', pinInput.trim());
+    const enteredPin = pinInput.trim();
+    if (enteredPin === ADMIN_PIN) {
+      localStorage.setItem('guest_schedule_pin_verified', ADMIN_PIN);
       setIsAuthenticatedGuest(true);
+      setIsAdmin(true);
+      setExpandedDays({});
+      setPinInput('');
+      notify('Berhasil masuk sebagai ADMIN!');
+    } else if (enteredPin === guestPin || enteredPin === '1973') {
+      localStorage.setItem('guest_schedule_pin_verified', enteredPin);
+      setIsAuthenticatedGuest(true);
+      setIsAdmin(false);
+      setExpandedDays({});
       setPinInput('');
       notify('Berhasil masuk ke Jadwal Piket Tamu');
     } else {
-      notify('Kode akses tamu salah!', 'error');
+      notify('Kode akses salah!', 'error');
     }
   };
 
   const handleGuestLogout = () => {
     localStorage.removeItem('guest_schedule_pin_verified');
     setIsAuthenticatedGuest(false);
+    setIsAdmin(false);
     setIsLocationModalOpen(false);
-    notify('Keluar dari mode tamu');
+    setIsAdminSettingsOpen(false);
+    notify('Berhasil keluar dari sesi');
   };
 
   const toggleDay = (day, loc) => {
     const key = `${loc}_${day}`;
     setExpandedDays(prev => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const handleExpandCollapseAll = (expandState) => {
+    const updated = {};
+    const locs = activeLocation === 'Semua Lokasi' ? availableLocations : [activeLocation];
+    locs.forEach(loc => {
+      DAYS_OF_WEEK.forEach(day => {
+        updated[`${loc}_${day}`] = expandState;
+      });
+    });
+    setExpandedDays(prev => ({ ...prev, ...updated }));
+  };
+
+  // Fungsi Admin: Tambah peserta ke jadwal hari & shift tertentu
+  const handleAdminAddParticipant = async (member) => {
+    if (!isAdmin || !assignModal || isSaving) return;
+    const { day, shift } = assignModal;
+    const memberKey = getScheduleKey(member);
+    const currentDay = picketData[day] || { morning: [], afternoon: [] };
+    const currentShiftList = currentDay[shift] || [];
+
+    if (currentShiftList.includes(memberKey)) {
+      notify(`${member.name} sudah ada di shift ini`, 'error');
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const updatedShiftList = [...currentShiftList, memberKey];
+      const dayRef = doc(db, 'artifacts', appId, 'public', 'data', 'schedules', day);
+      await setDoc(dayRef, {
+        ...currentDay,
+        [shift]: updatedShiftList
+      }, { merge: true });
+      notify(`${member.name} ditambahkan ke ${day} (${shift === 'morning' ? 'Pagi' : 'Sore'})`);
+    } catch (err) {
+      notify('Gagal menyimpan perubahan jadwal', 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // Fungsi Admin: Hapus peserta dari jadwal hari & shift tertentu
+  const handleAdminRemoveParticipant = async (day, shift, keyIdentifier) => {
+    if (!isAdmin || isSaving) return;
+    const currentDay = picketData[day] || { morning: [], afternoon: [] };
+    const currentShiftList = currentDay[shift] || [];
+    const updatedShiftList = currentShiftList.filter(k => k !== keyIdentifier);
+
+    setIsSaving(true);
+    try {
+      const dayRef = doc(db, 'artifacts', appId, 'public', 'data', 'schedules', day);
+      await setDoc(dayRef, {
+        ...currentDay,
+        [shift]: updatedShiftList
+      }, { merge: true });
+      notify(`${parseScheduleKey(keyIdentifier).name} dihapus dari jadwal`);
+    } catch (err) {
+      notify('Gagal menghapus peserta dari jadwal', 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // Fungsi Admin: Pindah Shift (Pagi <-> Sore)
+  const handleAdminSwitchShift = async (day, fromShift, keyIdentifier) => {
+    if (!isAdmin || isSaving) return;
+    const toShift = fromShift === 'morning' ? 'afternoon' : 'morning';
+    const currentDay = picketData[day] || { morning: [], afternoon: [] };
+    const fromList = (currentDay[fromShift] || []).filter(k => k !== keyIdentifier);
+    const toList = currentDay[toShift] || [];
+
+    if (toList.includes(keyIdentifier)) {
+      notify(`${parseScheduleKey(keyIdentifier).name} sudah ada di ${toShift === 'morning' ? 'Shift 1 (Pagi)' : 'Shift 2 (Sore)'}`, 'error');
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const dayRef = doc(db, 'artifacts', appId, 'public', 'data', 'schedules', day);
+      await setDoc(dayRef, {
+        ...currentDay,
+        [fromShift]: fromList,
+        [toShift]: [...toList, keyIdentifier]
+      }, { merge: true });
+
+      const person = findMaster(keyIdentifier);
+      if (person && person.id) {
+        const memberRef = doc(db, 'artifacts', appId, 'public', 'data', 'master_list', person.id);
+        await setDoc(memberRef, { shiftPref: toShift === 'morning' ? 'pagi' : 'sore' }, { merge: true });
+      }
+      notify(`${parseScheduleKey(keyIdentifier).name} dipindah ke ${toShift === 'morning' ? 'Shift 1 (Pagi)' : 'Shift 2 (Sore)'}`);
+    } catch (err) {
+      notify('Gagal memindahkan shift peserta', 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // Fungsi Admin: Toggle Status PP (Pulang Pergi) pada master_list
+  const handleAdminTogglePP = async (person, keyIdentifier) => {
+    if (!isAdmin || isSaving) return;
+    if (!person || !person.id) {
+      notify('Data master peserta tidak ditemukan untuk mengubah PP', 'error');
+      return;
+    }
+
+    const nextPP = !person.isPP;
+    setIsSaving(true);
+    try {
+      const memberRef = doc(db, 'artifacts', appId, 'public', 'data', 'master_list', person.id);
+      await setDoc(memberRef, { isPP: nextPP }, { merge: true });
+      notify(`${parseScheduleKey(keyIdentifier).name}: Status PP ${nextPP ? 'AKTIF' : 'NONAKTIF'}`);
+    } catch (err) {
+      notify('Gagal mengubah status PP peserta', 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // Fungsi Admin: Perbarui PIN Akses Tamu
+  const handleUpdateGuestPin = async (e) => {
+    e.preventDefault();
+    if (!isAdmin || isSaving) return;
+    const cleaned = newGuestPinInput.trim();
+    if (cleaned.length < 4) {
+      notify('PIN tamu minimal 4 digit angka', 'error');
+      return;
+    }
+    if (cleaned === ADMIN_PIN) {
+      notify('PIN tamu tidak boleh sama dengan PIN Admin', 'error');
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const settingsRef = doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'general');
+      await setDoc(settingsRef, { guestPin: cleaned }, { merge: true });
+      setGuestPin(cleaned);
+      setIsAdminSettingsOpen(false);
+      notify(`PIN Akses Tamu diperbarui menjadi ${cleaned}`);
+    } catch (err) {
+      notify('Gagal memperbarui PIN tamu', 'error');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const copyToClipboard = (text, successMsg) => {
@@ -229,8 +409,8 @@ export default function App() {
     let afternoonKeys = [];
 
     if (isSunday) {
-      const activeMembers = masterList
-        .filter(m => m.status === 'aktif' && (m.location || 'Tc Jakarta') === loc)
+      const activeMembers = activeMasterList
+        .filter(m => (m.location || 'Tc Jakarta') === loc)
         .sort((a, b) => {
           const aW = a.gender === 'wanita';
           const bW = b.gender === 'wanita';
@@ -241,8 +421,14 @@ export default function App() {
       morningKeys = activeMembers.filter(m => m.shiftPref === 'pagi' || !m.shiftPref).map(m => getScheduleKey(m));
       afternoonKeys = activeMembers.filter(m => m.shiftPref === 'sore').map(m => getScheduleKey(m));
     } else {
-      morningKeys = (picketData[day]?.morning || []).filter(k => (findMaster(k)?.location || 'Tc Jakarta') === loc);
-      afternoonKeys = (picketData[day]?.afternoon || []).filter(k => (findMaster(k)?.location || 'Tc Jakarta') === loc);
+      morningKeys = (picketData[day]?.morning || []).filter(k => {
+        const m = findMaster(k);
+        return m && (m.location || 'Tc Jakarta') === loc;
+      });
+      afternoonKeys = (picketData[day]?.afternoon || []).filter(k => {
+        const m = findMaster(k);
+        return m && (m.location || 'Tc Jakarta') === loc;
+      });
     }
 
     let text = '';
@@ -282,8 +468,8 @@ export default function App() {
       DAYS_OF_WEEK.forEach(day => {
         text += `*${day}*\n`;
         if (day === 'Minggu') {
-          const activeMembers = masterList
-            .filter(m => m.status === 'aktif' && (m.location || 'Tc Jakarta') === loc)
+          const activeMembers = activeMasterList
+            .filter(m => (m.location || 'Tc Jakarta') === loc)
             .sort((a, b) => {
               const aW = a.gender === 'wanita';
               const bW = b.gender === 'wanita';
@@ -300,8 +486,14 @@ export default function App() {
             text += `\n`;
           }
         } else {
-          const morning = (picketData[day]?.morning || []).filter(k => (findMaster(k)?.location || 'Tc Jakarta') === loc);
-          const afternoon = (picketData[day]?.afternoon || []).filter(k => (findMaster(k)?.location || 'Tc Jakarta') === loc);
+          const morning = (picketData[day]?.morning || []).filter(k => {
+            const m = findMaster(k);
+            return m && (m.location || 'Tc Jakarta') === loc;
+          });
+          const afternoon = (picketData[day]?.afternoon || []).filter(k => {
+            const m = findMaster(k);
+            return m && (m.location || 'Tc Jakarta') === loc;
+          });
           if (morning.length === 0 && afternoon.length === 0) {
             text += `- (Kosong)\n\n`;
           } else {
@@ -334,7 +526,7 @@ export default function App() {
         <div className="max-w-xs w-full bg-white rounded-[32px] shadow-2xl border-2 border-blue-200 relative pt-8">
           <div className="absolute -top-4 left-0 right-0 px-6 flex justify-between items-center pointer-events-none">
             <div className="inline-flex items-center px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest border border-blue-200 bg-white text-blue-700 shadow-sm">
-              AKSES TAMU
+              PORTAL AKSES
             </div>
             <div className="bg-blue-600 border border-blue-600 rounded-full p-1.5 shadow-sm text-white">
               <Users size={16} />
@@ -343,13 +535,13 @@ export default function App() {
 
           <div className="p-6 text-center">
             <p className="text-[11px] text-slate-400 font-bold uppercase tracking-widest mb-5">
-              Portal Jadwal Piket
+              Jadwal Piket Mingguan
             </p>
 
             <form onSubmit={handleGuestLogin} className="space-y-4">
               <div className="bg-blue-50 border-2 border-b-[4px] border-blue-200 p-3.5 rounded-xl mb-3">
                 <p className="text-[9px] text-blue-700 font-black leading-relaxed">
-                  Masukkan <b className="text-blue-900">Kode Akses Tamu</b> untuk melihat jadwal piket mingguan.
+                  Masukkan <b className="text-blue-900">PIN Tamu</b> atau <b className="text-blue-900">PIN Admin</b> untuk mengakses jadwal piket.
                 </p>
               </div>
 
@@ -359,7 +551,7 @@ export default function App() {
                   type="password"
                   inputMode="numeric"
                   pattern="[0-9]*"
-                  placeholder="Kode Akses (PIN)"
+                  placeholder="Masukkan Kode PIN"
                   className="w-full pl-12 pr-4 py-3.5 bg-slate-50 border-2 border-b-[4px] border-slate-200 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-blue-400 transition-all"
                   value={pinInput}
                   onChange={(e) => setPinInput(e.target.value)}
@@ -371,7 +563,7 @@ export default function App() {
                 type="submit"
                 className="w-full py-4 bg-blue-600 border-2 border-b-[4px] border-blue-700 text-white rounded-xl text-xs font-black uppercase tracking-[0.2em] shadow-lg hover:bg-blue-500 active:translate-y-1 active:border-b-2 transition-all flex items-center justify-center space-x-2"
               >
-                <span>Lihat Jadwal</span>
+                <span>Masuk</span>
                 <ChevronRight size={16} />
               </button>
             </form>
@@ -394,17 +586,45 @@ export default function App() {
 
   const locationsToRender = activeLocation === 'Semua Lokasi' ? availableLocations : [activeLocation];
 
+  // Kandidat peserta untuk modal tambah jadwal Admin
+  const candidateMembers = assignModal
+    ? activeMasterList
+        .filter(m =>
+          (m.location || 'Tc Jakarta') === assignModal.loc &&
+          m.name.toLowerCase().includes(assignSearch.toLowerCase())
+        )
+        .sort((a, b) => a.name.localeCompare(b.name))
+    : [];
+
   return (
     <div className="min-h-screen bg-gray-50 text-slate-800 pb-24 font-sans select-none overflow-x-hidden">
       <header className="bg-white border-b sticky top-0 z-40 shadow-sm">
-        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center space-x-2">
-            <Calendar size={18} className="text-blue-600" />
-            <p className="text-[11px] font-black text-slate-700 uppercase tracking-wide">
-              Jadwal Piket Tamu <span className="text-blue-500 mx-1">&bull;</span> {activeLocation}
-            </p>
+        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
+          <div className="flex items-center space-x-2 min-w-0">
+            <Calendar size={18} className="text-blue-600 shrink-0" />
+            <div className="truncate">
+              <p className="text-[11px] font-black text-slate-700 uppercase tracking-wide truncate">
+                Jadwal Piket <span className="text-blue-500 mx-1">&bull;</span> {activeLocation}
+              </p>
+              {isAdmin && (
+                <span className="inline-flex items-center space-x-1 text-[8px] font-black uppercase tracking-widest text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">
+                  <ShieldCheck size={10} />
+                  <span>Mode Admin Aktif</span>
+                </span>
+              )}
+            </div>
           </div>
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-1.5 shrink-0">
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setIsAdminSettingsOpen(true)}
+                className="p-2 bg-amber-50 text-amber-700 border border-amber-200 rounded-xl hover:bg-amber-100 active:scale-95 transition-all"
+                title="Pengaturan Admin & PIN Tamu"
+              >
+                <Settings size={14} />
+              </button>
+            )}
             <button
               type="button"
               onClick={handleCopyAllSchedule}
@@ -432,23 +652,47 @@ export default function App() {
       )}
 
       <main className="max-w-5xl mx-auto p-4 pt-3">
-        <div className="relative mb-5">
-          <Search size={14} className="absolute left-3.5 top-3 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Cari nama peserta di jadwal..."
-            className="w-full pl-10 pr-9 py-2.5 bg-white border border-slate-200 shadow-sm rounded-xl text-xs font-bold outline-none focus:border-blue-400 transition-all"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-          />
-          {searchInput && (
-            <button
-              type="button"
-              onClick={() => { setSearchInput(''); setSearchQuery(''); }}
-              className="absolute right-3 top-3 text-slate-300 hover:text-slate-500"
-            >
-              <X size={14} />
-            </button>
+        {/* Baris Pencarian & Kontrol Cepat Admin */}
+        <div className="flex flex-col sm:flex-row gap-2 mb-5">
+          <div className="relative flex-1">
+            <Search size={14} className="absolute left-3.5 top-3 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Cari nama peserta di jadwal..."
+              className="w-full pl-10 pr-9 py-2.5 bg-white border border-slate-200 shadow-sm rounded-xl text-xs font-bold outline-none focus:border-blue-400 transition-all"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+            />
+            {searchInput && (
+              <button
+                type="button"
+                onClick={() => { setSearchInput(''); setSearchQuery(''); }}
+                className="absolute right-3 top-3 text-slate-300 hover:text-slate-500"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          {isAdmin && (
+            <div className="flex items-center space-x-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleExpandCollapseAll(true)}
+                className="flex-1 sm:flex-none px-3 py-2.5 bg-white border border-slate-200 text-slate-700 rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-slate-50 flex items-center justify-center space-x-1 shadow-sm"
+              >
+                <ChevronsDown size={14} className="text-blue-600" />
+                <span>Buka Semua</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExpandCollapseAll(false)}
+                className="flex-1 sm:flex-none px-3 py-2.5 bg-white border border-slate-200 text-slate-700 rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-slate-50 flex items-center justify-center space-x-1 shadow-sm"
+              >
+                <ChevronsUp size={14} className="text-slate-500" />
+                <span>Tutup Semua</span>
+              </button>
+            </div>
           )}
         </div>
 
@@ -472,9 +716,8 @@ export default function App() {
                 let afternoonKeys = [];
 
                 if (isSunday) {
-                  const activeMembers = masterList
+                  const activeMembers = activeMasterList
                     .filter(m =>
-                      m.status === 'aktif' &&
                       (m.location || 'Tc Jakarta') === loc &&
                       m.name.toLowerCase().includes(searchQuery.toLowerCase())
                     )
@@ -488,14 +731,18 @@ export default function App() {
                   morningKeys = activeMembers.filter(m => m.shiftPref === 'pagi' || !m.shiftPref).map(m => getScheduleKey(m));
                   afternoonKeys = activeMembers.filter(m => m.shiftPref === 'sore').map(m => getScheduleKey(m));
                 } else {
-                  morningKeys = (dayData.morning || []).filter(k =>
-                    (findMaster(k)?.location || 'Tc Jakarta') === loc &&
-                    parseScheduleKey(k).name.toLowerCase().includes(searchQuery.toLowerCase())
-                  );
-                  afternoonKeys = (dayData.afternoon || []).filter(k =>
-                    (findMaster(k)?.location || 'Tc Jakarta') === loc &&
-                    parseScheduleKey(k).name.toLowerCase().includes(searchQuery.toLowerCase())
-                  );
+                  morningKeys = (dayData.morning || []).filter(k => {
+                    const m = findMaster(k);
+                    return m &&
+                      (m.location || 'Tc Jakarta') === loc &&
+                      parseScheduleKey(k).name.toLowerCase().includes(searchQuery.toLowerCase());
+                  });
+                  afternoonKeys = (dayData.afternoon || []).filter(k => {
+                    const m = findMaster(k);
+                    return m &&
+                      (m.location || 'Tc Jakarta') === loc &&
+                      parseScheduleKey(k).name.toLowerCase().includes(searchQuery.toLowerCase());
+                  });
                 }
 
                 const totalParticipants = morningKeys.length + afternoonKeys.length;
@@ -504,7 +751,7 @@ export default function App() {
                 const morningPPCount = morningKeys.filter(k => findMaster(k)?.isPP).length;
                 const afternoonPPCount = afternoonKeys.filter(k => findMaster(k)?.isPP).length;
 
-                const renderMemberRow = (keyIdentifier, idx) => {
+                const renderMemberRow = (keyIdentifier, idx, shiftName) => {
                   const person = findMaster(keyIdentifier);
                   const parsed = parseScheduleKey(keyIdentifier);
                   const displayName = person ? person.name : parsed.name;
@@ -522,11 +769,62 @@ export default function App() {
                           {displayName}
                         </span>
                       </div>
-                      {person?.isPP && (
-                        <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-700 rounded text-[8px] font-black uppercase shrink-0 ml-2">
-                          PP
-                        </span>
-                      )}
+                      <div className="flex items-center space-x-1 shrink-0 ml-2">
+                        {isAdmin ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleAdminTogglePP(person, keyIdentifier);
+                              }}
+                              className={`px-1.5 py-0.5 rounded text-[8px] font-black uppercase transition-all active:scale-95 border ${
+                                person?.isPP
+                                  ? 'bg-emerald-500 text-white border-emerald-600 shadow-sm'
+                                  : 'bg-slate-100 text-slate-400 border-slate-200 hover:bg-emerald-50 hover:text-emerald-600'
+                              }`}
+                              title={person?.isPP ? 'Nonaktifkan Status PP' : 'Aktifkan Status PP'}
+                            >
+                              PP
+                            </button>
+
+                            {!isSunday && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleAdminSwitchShift(day, shiftName, keyIdentifier);
+                                }}
+                                className="px-1.5 py-0.5 bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 rounded text-[8px] font-black uppercase flex items-center space-x-0.5 transition-all active:scale-95"
+                                title={`Pindah ke ${shiftName === 'morning' ? 'Shift 2 (Sore)' : 'Shift 1 (Pagi)'}`}
+                              >
+                                <ArrowLeftRight size={10} />
+                                <span>{shiftName === 'morning' ? 'Sore' : 'Pagi'}</span>
+                              </button>
+                            )}
+
+                            {!isSunday && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleAdminRemoveParticipant(day, shiftName, keyIdentifier);
+                                }}
+                                className="p-1 text-rose-500 hover:bg-rose-50 rounded-lg transition-colors"
+                                title="Hapus dari jadwal"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          person?.isPP && (
+                            <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-700 rounded text-[8px] font-black uppercase">
+                              PP
+                            </span>
+                          )
+                        )}
+                      </div>
                     </div>
                   );
                 };
@@ -565,41 +863,73 @@ export default function App() {
 
                     {isExpanded ? (
                       <div className="flex-1 flex flex-col mt-2 border-t border-slate-100/50 pt-2 space-y-3">
-                        {totalParticipants === 0 ? (
+                        {totalParticipants === 0 && !isAdmin ? (
                           <div className="py-8 text-center opacity-40 text-xs font-black uppercase tracking-widest text-slate-500 border-2 border-dashed border-slate-200 rounded-2xl">
                             Belum Ada Jadwal
                           </div>
                         ) : (
                           <>
-                            {morningKeys.length > 0 && (
+                            {(morningKeys.length > 0 || (isAdmin && !isSunday)) && (
                               <div className={`p-2.5 rounded-2xl border-2 ${DAY_THEMES[day].dashedBorder} border-b-[4px] bg-white/70 shadow-sm`}>
                                 <div className="flex items-center justify-between mb-2">
                                   <span className={`text-[9px] font-black uppercase tracking-widest ${DAY_THEMES[day].dashedText} bg-white px-2 py-0.5 rounded-md shadow-sm`}>
                                     {isSunday ? 'Pagi' : 'Shift 1 (Pagi)'}
                                   </span>
-                                  <span className={`text-[8px] font-bold ${DAY_THEMES[day].dashedText}`}>
-                                    {morningKeys.length} Cater
-                                  </span>
+                                  <div className="flex items-center space-x-2">
+                                    <span className={`text-[8px] font-bold ${DAY_THEMES[day].dashedText}`}>
+                                      {morningKeys.length} Cater
+                                    </span>
+                                    {isAdmin && !isSunday && (
+                                      <button
+                                        type="button"
+                                        onClick={() => { setAssignSearch(''); setAssignModal({ day, shift: 'morning', loc }); }}
+                                        className="px-2 py-0.5 bg-blue-600 text-white rounded-md text-[8px] font-black uppercase flex items-center space-x-0.5 hover:bg-blue-500 active:scale-95"
+                                      >
+                                        <Plus size={10} />
+                                        <span>Tambah</span>
+                                      </button>
+                                    )}
+                                  </div>
                                 </div>
-                                <div className="space-y-1 mt-2">
-                                  {morningKeys.map((k, idx) => renderMemberRow(k, idx))}
-                                </div>
+                                {morningKeys.length === 0 ? (
+                                  <p className="text-[9px] text-slate-400 font-bold text-center py-2">Kosong</p>
+                                ) : (
+                                  <div className="space-y-1 mt-2">
+                                    {morningKeys.map((k, idx) => renderMemberRow(k, idx, 'morning'))}
+                                  </div>
+                                )}
                               </div>
                             )}
 
-                            {afternoonKeys.length > 0 && (
+                            {(afternoonKeys.length > 0 || (isAdmin && !isSunday)) && (
                               <div className={`p-2.5 rounded-2xl border-2 ${DAY_THEMES[day].dashedBorder} border-b-[4px] bg-white/70 shadow-sm mt-2`}>
                                 <div className="flex items-center justify-between mb-2">
                                   <span className={`text-[9px] font-black uppercase tracking-widest ${DAY_THEMES[day].dashedText} bg-white px-2 py-0.5 rounded-md shadow-sm`}>
                                     {isSunday ? 'Sore' : 'Shift 2 (Sore)'}
                                   </span>
-                                  <span className={`text-[8px] font-bold ${DAY_THEMES[day].dashedText}`}>
-                                    {afternoonKeys.length} Cater
-                                  </span>
+                                  <div className="flex items-center space-x-2">
+                                    <span className={`text-[8px] font-bold ${DAY_THEMES[day].dashedText}`}>
+                                      {afternoonKeys.length} Cater
+                                    </span>
+                                    {isAdmin && !isSunday && (
+                                      <button
+                                        type="button"
+                                        onClick={() => { setAssignSearch(''); setAssignModal({ day, shift: 'afternoon', loc }); }}
+                                        className="px-2 py-0.5 bg-blue-600 text-white rounded-md text-[8px] font-black uppercase flex items-center space-x-0.5 hover:bg-blue-500 active:scale-95"
+                                      >
+                                        <Plus size={10} />
+                                        <span>Tambah</span>
+                                      </button>
+                                    )}
+                                  </div>
                                 </div>
-                                <div className="space-y-1 mt-2">
-                                  {afternoonKeys.map((k, idx) => renderMemberRow(k, idx))}
-                                </div>
+                                {afternoonKeys.length === 0 ? (
+                                  <p className="text-[9px] text-slate-400 font-bold text-center py-2">Kosong</p>
+                                ) : (
+                                  <div className="space-y-1 mt-2">
+                                    {afternoonKeys.map((k, idx) => renderMemberRow(k, idx, 'afternoon'))}
+                                  </div>
+                                )}
                               </div>
                             )}
                           </>
@@ -653,6 +983,120 @@ export default function App() {
         ))}
       </main>
 
+      {/* Modal Tambah Peserta (Khusus Admin) */}
+      {isAdmin && assignModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white rounded-[28px] shadow-2xl border-2 border-blue-200 w-full max-w-sm p-6 relative flex flex-col max-h-[80vh]">
+            <button
+              type="button"
+              onClick={() => setAssignModal(null)}
+              className="absolute top-4 right-4 p-1.5 bg-slate-50 rounded-full text-slate-400 hover:text-rose-500"
+            >
+              <X size={16} />
+            </button>
+            <h3 className="text-xs font-black uppercase text-blue-700 tracking-wider mb-1">
+              Tambah Peserta Piket
+            </h3>
+            <p className="text-[10px] font-bold text-slate-400 uppercase mb-3">
+              {assignModal.day} &bull; {assignModal.shift === 'morning' ? 'Shift 1 (Pagi)' : 'Shift 2 (Sore)'} ({assignModal.loc})
+            </p>
+
+            <div className="relative mb-3">
+              <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Cari nama peserta..."
+                className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold outline-none focus:border-blue-400"
+                value={assignSearch}
+                onChange={(e) => setAssignSearch(e.target.value)}
+              />
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
+              {candidateMembers.length === 0 ? (
+                <p className="text-center text-[10px] font-bold text-slate-400 py-6 uppercase">
+                  Tidak ada peserta ditemukan
+                </p>
+              ) : (
+                candidateMembers.map(member => {
+                  const mKey = getScheduleKey(member);
+                  const alreadyInShift = (picketData[assignModal.day]?.[assignModal.shift] || []).includes(mKey);
+                  return (
+                    <button
+                      key={member.id}
+                      type="button"
+                      disabled={alreadyInShift || isSaving}
+                      onClick={() => handleAdminAddParticipant(member)}
+                      className={`w-full p-2.5 rounded-xl border text-left flex items-center justify-between transition-all ${
+                        alreadyInShift
+                          ? 'bg-slate-100 border-slate-200 opacity-50 cursor-not-allowed'
+                          : 'bg-white border-slate-200 hover:border-blue-400 hover:bg-blue-50/40 active:scale-[0.99]'
+                      }`}
+                    >
+                      <span className={`text-xs font-black ${member.gender === 'wanita' ? 'text-red-600' : 'text-slate-800'}`}>
+                        {member.name}
+                      </span>
+                      {alreadyInShift ? (
+                        <span className="text-[9px] font-black text-emerald-600 uppercase">Terjadwal</span>
+                      ) : (
+                        <span className="px-2 py-0.5 bg-blue-100 text-blue-700 rounded text-[9px] font-black uppercase">
+                          + Pilih
+                        </span>
+                      )}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Pengaturan Admin (Ganti PIN Tamu) */}
+      {isAdmin && isAdminSettingsOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white rounded-[28px] shadow-2xl border-2 border-amber-200 w-full max-w-xs p-6 relative">
+            <button
+              type="button"
+              onClick={() => setIsAdminSettingsOpen(false)}
+              className="absolute top-4 right-4 p-1.5 bg-slate-50 rounded-full text-slate-400 hover:text-rose-500"
+            >
+              <X size={16} />
+            </button>
+            <div className="flex items-center space-x-2 mb-3">
+              <ShieldCheck size={18} className="text-amber-600" />
+              <h3 className="text-xs font-black uppercase text-slate-800 tracking-wider">
+                Pengaturan Admin
+              </h3>
+            </div>
+            <form onSubmit={handleUpdateGuestPin} className="space-y-3">
+              <div>
+                <label className="block text-[10px] font-black uppercase text-slate-500 mb-1">
+                  PIN Akses Tamu Saat Ini
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  value={newGuestPinInput}
+                  onChange={(e) => setNewGuestPinInput(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-black outline-none focus:border-amber-400"
+                  placeholder="Contoh: 123456"
+                  required
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={isSaving}
+                className="w-full py-3 bg-amber-500 text-white rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-amber-600 transition-all shadow-md"
+              >
+                {isSaving ? 'Menyimpan...' : 'Simpan PIN Tamu'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
       {isLocationModalOpen && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 backdrop-blur-sm">
           <div className="bg-white w-full max-w-md rounded-t-[32px] p-6 shadow-2xl relative pb-8 border-t-2 border-slate-200">
@@ -672,7 +1116,7 @@ export default function App() {
                 className="flex-1 bg-slate-900 text-white p-3 rounded-xl border-2 border-b-[4px] border-slate-800 hover:bg-slate-800 transition-all flex items-center justify-center space-x-2"
               >
                 <Lock size={15} />
-                <span className="text-[10px] font-black uppercase">Keluar Tamu</span>
+                <span className="text-[10px] font-black uppercase">{isAdmin ? 'Keluar Admin' : 'Keluar Tamu'}</span>
               </button>
             </div>
 
@@ -766,6 +1210,14 @@ export default function App() {
                   {profileModal.tipe === 'eks' ? (profileModal.eksOrigin ? `Eks ${profileModal.eksOrigin}` : 'Eks') : 'Baru'}
                 </span>
               </div>
+              {isAdmin && (
+                <div className="flex justify-between text-[10px]">
+                  <span className="font-bold text-slate-500">Status PP</span>
+                  <span className="font-black text-emerald-700 uppercase">
+                    {profileModal.isPP ? 'Ya (PP)' : 'Tidak'}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </div>
