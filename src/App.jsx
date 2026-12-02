@@ -361,6 +361,31 @@ export default function App() {
     }
   };
 
+  // Fungsi Admin: Toggle Status Checklist Piket (Sudah / Belum Piket)
+  const handleAdminToggleChecked = async (day, keyIdentifier) => {
+    if (!isAdmin || isSaving) return;
+    const currentDay = picketData[day] || { morning: [], afternoon: [], checked: [] };
+    const currentChecked = Array.isArray(currentDay.checked) ? currentDay.checked : [];
+    const isAlreadyChecked = currentChecked.includes(keyIdentifier);
+    const updatedChecked = isAlreadyChecked
+      ? currentChecked.filter(k => k !== keyIdentifier)
+      : [...currentChecked, keyIdentifier];
+
+    setIsSaving(true);
+    try {
+      const dayRef = doc(db, 'artifacts', appId, 'public', 'data', 'schedules', day);
+      await setDoc(dayRef, {
+        ...currentDay,
+        checked: updatedChecked
+      }, { merge: true });
+      notify(`${parseScheduleKey(keyIdentifier).name}: ${!isAlreadyChecked ? 'Sudah Piket (√)' : 'Belum Piket (x)'}`);
+    } catch (err) {
+      notify('Gagal menyimpan status centang piket', 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   // Fungsi Admin: Perbarui PIN Akses Tamu
   const handleUpdateGuestPin = async (e) => {
     e.preventDefault();
@@ -405,6 +430,8 @@ export default function App() {
 
   const handleCopyDayReport = (day, loc) => {
     const isSunday = day === 'Minggu';
+    const checkedList = Array.isArray(picketData[day]?.checked) ? picketData[day].checked : [];
+    const getStatusMark = (k) => (checkedList.includes(k) ? '√' : 'x');
     let morningKeys = [];
     let afternoonKeys = [];
 
@@ -436,17 +463,17 @@ export default function App() {
       const combined = [...morningKeys, ...afternoonKeys];
       if (combined.length > 0) {
         text += `*Jadwal Piket Bersama*\n`;
-        combined.forEach(k => { text += `${parseScheduleKey(k).name}\n`; });
+        combined.forEach(k => { text += `${parseScheduleKey(k).name} ${getStatusMark(k)}\n`; });
       }
     } else {
       if (morningKeys.length > 0) {
         text += `*Jadwal Piket*\n*Shift 1 (Pagi)*\n`;
-        morningKeys.forEach((k, idx) => { text += `${idx + 1}. ${parseScheduleKey(k).name}\n`; });
+        morningKeys.forEach((k, idx) => { text += `${idx + 1}. ${parseScheduleKey(k).name} ${getStatusMark(k)}\n`; });
       }
       if (afternoonKeys.length > 0) {
         if (text !== '') text += `\n`;
         text += `*Jadwal Piket*\n*Shift 2 (Sore)*\n`;
-        afternoonKeys.forEach((k, idx) => { text += `${idx + 1}. ${parseScheduleKey(k).name}\n`; });
+        afternoonKeys.forEach((k, idx) => { text += `${idx + 1}. ${parseScheduleKey(k).name} ${getStatusMark(k)}\n`; });
       }
     }
 
@@ -466,6 +493,8 @@ export default function App() {
       }
 
       DAYS_OF_WEEK.forEach(day => {
+        const checkedList = Array.isArray(picketData[day]?.checked) ? picketData[day].checked : [];
+        const getStatusMark = (k) => (checkedList.includes(k) ? '√' : 'x');
         text += `*${day}*\n`;
         if (day === 'Minggu') {
           const activeMembers = activeMasterList
@@ -477,12 +506,14 @@ export default function App() {
               if (!aW && bW) return 1;
               return a.name.localeCompare(b.name);
             });
-          const allSunday = activeMembers.map(m => m.name);
-          if (allSunday.length === 0) {
+          if (activeMembers.length === 0) {
             text += `- (Kosong)\n\n`;
           } else {
             text += `Piket Bersama\n`;
-            allSunday.forEach(name => { text += `${name}\n`; });
+            activeMembers.forEach(m => {
+              const k = getScheduleKey(m);
+              text += `${m.name} ${getStatusMark(k)}\n`;
+            });
             text += `\n`;
           }
         } else {
@@ -499,11 +530,11 @@ export default function App() {
           } else {
             if (morning.length > 0) {
               text += `Pagi\n`;
-              morning.forEach(k => { text += `- ${parseScheduleKey(k).name}\n`; });
+              morning.forEach(k => { text += `- ${parseScheduleKey(k).name} ${getStatusMark(k)}\n`; });
             }
             if (afternoon.length > 0) {
               text += `Sore\n`;
-              afternoon.forEach(k => { text += `- ${parseScheduleKey(k).name}\n`; });
+              afternoon.forEach(k => { text += `- ${parseScheduleKey(k).name} ${getStatusMark(k)}\n`; });
             }
             text += `\n`;
           }
@@ -707,7 +738,8 @@ export default function App() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-y-10 gap-x-6">
               {DAYS_OF_WEEK.map(day => {
-                const dayData = picketData[day] || { morning: [], afternoon: [] };
+                const dayData = picketData[day] || { morning: [], afternoon: [], checked: [] };
+                const checkedKeys = Array.isArray(dayData.checked) ? dayData.checked : [];
                 const isSunday = day === 'Minggu';
                 const expKey = `${loc}_${day}`;
                 const isExpanded = !!expandedDays[expKey];
@@ -756,12 +788,17 @@ export default function App() {
                   const parsed = parseScheduleKey(keyIdentifier);
                   const displayName = person ? person.name : parsed.name;
                   const isWanita = person?.gender === 'wanita';
+                  const isChecked = checkedKeys.includes(keyIdentifier);
 
                   return (
                     <div
                       key={`${keyIdentifier}_${idx}`}
                       onClick={() => { if (person) setProfileModal(person); }}
-                      className={`p-2 rounded-xl border-2 bg-white border-slate-200 border-b-[4px] shadow-sm flex items-center justify-between mb-1.5 ${person ? 'cursor-pointer hover:border-slate-300' : ''}`}
+                      className={`p-2 rounded-xl border-2 border-b-[4px] shadow-sm flex items-center justify-between mb-1.5 transition-colors ${
+                        isChecked
+                          ? 'bg-emerald-50/60 border-emerald-200'
+                          : 'bg-white border-slate-200'
+                      } ${person ? 'cursor-pointer hover:border-slate-300' : ''}`}
                     >
                       <div className="flex items-center min-w-0">
                         <span className="text-[10px] font-black text-slate-400 w-5 shrink-0">{idx + 1}.</span>
@@ -769,9 +806,25 @@ export default function App() {
                           {displayName}
                         </span>
                       </div>
-                      <div className="flex items-center space-x-1 shrink-0 ml-2">
+                      <div className="flex items-center space-x-1.5 shrink-0 ml-2">
                         {isAdmin ? (
                           <>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleAdminToggleChecked(day, keyIdentifier);
+                              }}
+                              className={`w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all active:scale-90 ${
+                                isChecked
+                                  ? 'bg-emerald-500 border-emerald-600 text-white shadow-sm'
+                                  : 'bg-white border-slate-300 text-transparent hover:border-emerald-400'
+                              }`}
+                              title={isChecked ? 'Tandai Belum Piket' : 'Tandai Sudah Piket'}
+                            >
+                              <Check size={12} strokeWidth={3} />
+                            </button>
+
                             <button
                               type="button"
                               onClick={(e) => {
@@ -818,11 +871,21 @@ export default function App() {
                             )}
                           </>
                         ) : (
-                          person?.isPP && (
-                            <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-700 rounded text-[8px] font-black uppercase">
-                              PP
-                            </span>
-                          )
+                          <>
+                            {isChecked && (
+                              <span
+                                className="w-5 h-5 rounded-md bg-emerald-500 text-white flex items-center justify-center shadow-sm"
+                                title="Sudah Menjalankan Piket"
+                              >
+                                <Check size={12} strokeWidth={3} />
+                              </span>
+                            )}
+                            {person?.isPP && (
+                              <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-700 rounded text-[8px] font-black uppercase">
+                                PP
+                              </span>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>
@@ -1224,4 +1287,4 @@ export default function App() {
       )}
     </div>
   );
-      }
+    }
