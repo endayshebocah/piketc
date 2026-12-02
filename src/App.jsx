@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { initializeApp } from 'firebase/app';
 import {
-  getFirestore, collection, onSnapshot, doc, getDocs, query, where
+  getFirestore, collection, onSnapshot, doc, query, where
 } from 'firebase/firestore';
 import { getAuth, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
 import {
@@ -9,7 +9,6 @@ import {
   MapPin, FileText, Copy, Lock, Key, ChevronRight, Loader2, Check
 } from 'lucide-react';
 
-// Konfigurasi Firebase yang sama dengan sistem utama
 const firebaseConfig = {
   apiKey: "AIzaSyB6NiW14iWhlhIRE8ViXYEOS5SMvGd2Yq4",
   authDomain: "database-parfum-fd2f8.firebaseapp.com",
@@ -48,7 +47,7 @@ const parseScheduleKey = (key) => {
   return { name: key, location: null, isLegacy: true };
 };
 
-export default function JadwalTamuApp() {
+export default function App() {
   const [user, setUser] = useState(null);
   const [guestPin, setGuestPin] = useState('123456');
   const [pinInput, setPinInput] = useState('');
@@ -74,13 +73,11 @@ export default function JadwalTamuApp() {
     setTimeout(() => setToast(null), 2800);
   };
 
-  // Debounce pencarian
   useEffect(() => {
     const timer = setTimeout(() => setSearchQuery(searchInput), 250);
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  // Autentikasi anonim Firebase
   useEffect(() => {
     let mounted = true;
     const initAuth = async () => {
@@ -107,7 +104,6 @@ export default function JadwalTamuApp() {
     };
   }, []);
 
-  // Pantau kode akses tamu dari pengaturan umum
   useEffect(() => {
     if (!user) return;
     const settingsRef = doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'general');
@@ -127,7 +123,6 @@ export default function JadwalTamuApp() {
     return () => unsubSettings();
   }, [user]);
 
-  // Ambil data master aktif dan jadwal piket saat tamu terverifikasi
   useEffect(() => {
     if (!user || !isAuthenticatedGuest) return;
     setIsLoading(true);
@@ -327,7 +322,6 @@ export default function JadwalTamuApp() {
     copyToClipboard(text, `Jadwal ${activeLocation} disalin ke clipboard!`);
   };
 
-  // Halaman Login Tamu
   if (!isAuthenticatedGuest) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 font-sans">
@@ -659,7 +653,6 @@ export default function JadwalTamuApp() {
         ))}
       </main>
 
-      {/* Modal Pilihan Lokasi & Keluar Tamu */}
       {isLocationModalOpen && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 backdrop-blur-sm">
           <div className="bg-white w-full max-w-md rounded-t-[32px] p-6 shadow-2xl relative pb-8 border-t-2 border-slate-200">
@@ -722,7 +715,6 @@ export default function JadwalTamuApp() {
         </div>
       )}
 
-      {/* Modal Daftar PP Hari Minggu */}
       {ppModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-slate-900/60 backdrop-blur-sm">
           <div className="bg-white rounded-[28px] shadow-2xl border-2 border-emerald-200 w-full max-w-xs p-6 relative">
@@ -747,7 +739,6 @@ export default function JadwalTamuApp() {
         </div>
       )}
 
-      {/* Modal Profil Ringkas */}
       {profileModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-slate-900/60 backdrop-blur-sm">
           <div className="bg-white rounded-[28px] shadow-2xl border-2 border-slate-200 w-full max-w-xs p-6 relative text-center">
@@ -781,4 +772,4 @@ export default function JadwalTamuApp() {
       )}
     </div>
   );
-  }
+      }
