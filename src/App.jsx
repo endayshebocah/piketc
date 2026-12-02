@@ -1914,20 +1914,9 @@ export default function App() {
                     setIsAbsensiActionDropdownOpen(false);
                     generateAndShowSummary();
                   }}
-                  className="flex-1 py-3.5 bg-blue-600 border-2 border-blue-700 border-b-[4px] text-white rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-md active:translate-y-0.5 active:border-b-2 transition-all hover:bg-blue-500 flex items-center justify-center"
+                  className="w-full py-3.5 bg-blue-600 border-2 border-blue-700 border-b-[4px] text-white rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-md active:translate-y-0.5 active:border-b-2 transition-all hover:bg-blue-500 flex items-center justify-center"
                 >
                   <span>Rekapan</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsAbsensiActionDropdownOpen(false);
-                    setShowProgressSummary(true);
-                  }}
-                  className="flex-1 py-3.5 bg-purple-600 border-2 border-purple-700 border-b-[4px] text-white rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-md active:translate-y-0.5 active:border-b-2 transition-all hover:bg-purple-500 flex items-center justify-center"
-                >
-                  <span>Rekapan Progres</span>
                 </button>
               </div>
             </div>
@@ -2102,17 +2091,118 @@ export default function App() {
             )}
 
             {masterTab === 'aktif' && (
-              <div className="grid grid-cols-3 gap-3 mb-4 animate-in fade-in">
-                <div className="bg-white p-3 rounded-2xl border-2 border-b-[4px] border-slate-200 shadow-sm text-center flex flex-col items-center justify-center">
-                  <span className="text-[8px] font-black uppercase text-slate-400 tracking-wider">Total</span><span className="text-xl font-black text-slate-800 mt-1">{totalAktif}</span>
+              <>
+                <div className="grid grid-cols-3 gap-3 mb-4 animate-in fade-in">
+                  <div className="bg-white p-3 rounded-2xl border-2 border-b-[4px] border-slate-200 shadow-sm text-center flex flex-col items-center justify-center">
+                    <span className="text-[8px] font-black uppercase text-slate-400 tracking-wider">Total</span><span className="text-xl font-black text-slate-800 mt-1">{totalAktif}</span>
+                  </div>
+                  <div className="bg-blue-50 p-3 rounded-2xl border-2 border-b-[4px] border-blue-200 shadow-sm text-center flex flex-col items-center justify-center">
+                    <span className="text-[8px] font-black uppercase text-blue-500 tracking-wider">Pria</span><span className="text-xl font-black text-blue-700 mt-1">{totalPria}</span>
+                  </div>
+                  <div className="bg-pink-50 p-3 rounded-2xl border-2 border-b-[4px] border-pink-200 shadow-sm text-center flex flex-col items-center justify-center">
+                    <span className="text-[8px] font-black uppercase text-pink-500 tracking-wider">Wanita</span><span className="text-xl font-black text-pink-700 mt-1">{totalWanita}</span>
+                  </div>
                 </div>
-                <div className="bg-blue-50 p-3 rounded-2xl border-2 border-b-[4px] border-blue-200 shadow-sm text-center flex flex-col items-center justify-center">
-                  <span className="text-[8px] font-black uppercase text-blue-500 tracking-wider">Pria</span><span className="text-xl font-black text-blue-700 mt-1">{totalPria}</span>
+
+                <div className="bg-white p-2.5 rounded-2xl border-2 border-b-[5px] border-slate-200 shadow-sm space-y-2.5">
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsFloatingScheduleOpen((prev) => !prev)}
+                      className="w-full py-3 px-3 bg-slate-900 border-2 border-slate-950 border-b-[4px] text-white rounded-lg text-[10px] font-black uppercase tracking-widest shadow-md active:translate-y-0.5 active:border-b-2 transition-all hover:bg-slate-800 flex items-center justify-center space-x-1.5"
+                    >
+                      <span>Jadwal Otomatis</span>
+                      {unassignedCount > 0 && (
+                        <span className="px-1.5 py-0.5 bg-rose-500 text-white rounded-full text-[8px] font-black">
+                          {unassignedCount}
+                        </span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsFloatingScheduleOpen(false);
+                        setShowProgressSummary(true);
+                      }}
+                      className="w-full py-3 px-3 bg-purple-600 border-2 border-purple-700 border-b-[4px] text-white rounded-lg text-[10px] font-black uppercase tracking-widest shadow-md active:translate-y-0.5 active:border-b-2 transition-all hover:bg-purple-500 flex items-center justify-center"
+                    >
+                      <span>Rekapan Progres</span>
+                    </button>
+                  </div>
+
+                  {isFloatingScheduleOpen && (
+                    <div className="bg-slate-50 border-2 border-slate-200 rounded-xl p-2.5 space-y-1.5 animate-in fade-in slide-in-from-top-2 duration-200">
+                      <div className="px-2 py-1 border-b border-slate-200/80 flex items-center justify-between">
+                        <span className="text-[9px] font-black uppercase tracking-widest text-slate-400">
+                          Jadwal Piket ({activeLocation})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setIsFloatingScheduleOpen(false)}
+                          className="text-slate-400 hover:text-rose-500 p-0.5"
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsFloatingScheduleOpen(false);
+                          handleAutoAssign('morning');
+                        }}
+                        className="w-full text-left px-3 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-[9px] font-black uppercase tracking-wider flex items-center justify-between transition-all active:scale-95"
+                      >
+                        <span className="flex items-center space-x-1.5">
+                          <Sun size={13} className="text-amber-600" />
+                          <span>Bagi Rata Shift 1</span>
+                        </span>
+                        <span className="px-1.5 py-0.5 bg-amber-200 text-amber-900 rounded text-[8px]">
+                          {unassignedMorningUsers.length}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsFloatingScheduleOpen(false);
+                          handleAutoAssign('afternoon');
+                        }}
+                        className="w-full text-left px-3 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-[9px] font-black uppercase tracking-wider flex items-center justify-between transition-all active:scale-95"
+                      >
+                        <span className="flex items-center space-x-1.5">
+                          <Moon size={13} className="text-indigo-600" />
+                          <span>Bagi Rata Shift 2</span>
+                        </span>
+                        <span className="px-1.5 py-0.5 bg-indigo-200 text-indigo-900 rounded text-[8px]">
+                          {unassignedAfternoonUsers.length}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsFloatingScheduleOpen(false);
+                          handleCopySchedule();
+                        }}
+                        className="w-full text-left px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-[9px] font-black uppercase tracking-wider flex items-center space-x-1.5 transition-all active:scale-95"
+                      >
+                        <Copy size={13} className="text-blue-600" />
+                        <span>Salin Jadwal Piket</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsFloatingScheduleOpen(false);
+                          handleClearSchedule();
+                        }}
+                        className="w-full text-left px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[9px] font-black uppercase tracking-wider flex items-center space-x-1.5 transition-all active:scale-95"
+                      >
+                        <Trash2 size={13} className="text-rose-600" />
+                        <span>Kosongkan Jadwal</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <div className="bg-pink-50 p-3 rounded-2xl border-2 border-b-[4px] border-pink-200 shadow-sm text-center flex flex-col items-center justify-center">
-                  <span className="text-[8px] font-black uppercase text-pink-500 tracking-wider">Wanita</span><span className="text-xl font-black text-pink-700 mt-1">{totalWanita}</span>
-                </div>
-              </div>
+              </>
             )}
 
             <div className="space-y-4 mt-4">
@@ -2529,96 +2619,6 @@ export default function App() {
         )}
       </main>
 
-      {view === 'master' && masterTab !== 'admin' && (
-        <div className="fixed bottom-24 right-4 z-30 flex flex-col items-end space-y-2">
-          {isFloatingScheduleOpen && (
-            <div className="bg-white border-2 border-slate-200 rounded-2xl shadow-2xl p-2.5 w-56 space-y-1.5 animate-in fade-in slide-in-from-bottom-3 duration-200">
-              <div className="px-2 py-1 border-b border-slate-100 flex items-center justify-between">
-                <span className="text-[9px] font-black uppercase tracking-widest text-slate-400">
-                  Jadwal Piket ({activeLocation})
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setIsFloatingScheduleOpen(false)}
-                  className="text-slate-400 hover:text-rose-500 p-0.5"
-                >
-                  <X size={13} />
-                </button>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsFloatingScheduleOpen(false);
-                  handleAutoAssign('morning');
-                }}
-                className="w-full text-left px-3 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-[9px] font-black uppercase tracking-wider flex items-center justify-between transition-all active:scale-95"
-              >
-                <span className="flex items-center space-x-1.5">
-                  <Sun size={13} className="text-amber-600" />
-                  <span>Bagi Rata Shift 1</span>
-                </span>
-                <span className="px-1.5 py-0.5 bg-amber-200 text-amber-900 rounded text-[8px]">
-                  {unassignedMorningUsers.length}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsFloatingScheduleOpen(false);
-                  handleAutoAssign('afternoon');
-                }}
-                className="w-full text-left px-3 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-xl text-[9px] font-black uppercase tracking-wider flex items-center justify-between transition-all active:scale-95"
-              >
-                <span className="flex items-center space-x-1.5">
-                  <Moon size={13} className="text-indigo-600" />
-                  <span>Bagi Rata Shift 2</span>
-                </span>
-                <span className="px-1.5 py-0.5 bg-indigo-200 text-indigo-900 rounded text-[8px]">
-                  {unassignedAfternoonUsers.length}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsFloatingScheduleOpen(false);
-                  handleCopySchedule();
-                }}
-                className="w-full text-left px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-[9px] font-black uppercase tracking-wider flex items-center space-x-1.5 transition-all active:scale-95"
-              >
-                <Copy size={13} className="text-blue-600" />
-                <span>Salin Jadwal Piket</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsFloatingScheduleOpen(false);
-                  handleClearSchedule();
-                }}
-                className="w-full text-left px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-[9px] font-black uppercase tracking-wider flex items-center space-x-1.5 transition-all active:scale-95"
-              >
-                <Trash2 size={13} className="text-rose-600" />
-                <span>Kosongkan Jadwal</span>
-              </button>
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setIsFloatingScheduleOpen((prev) => !prev)}
-            className="px-4 py-3 bg-slate-900 hover:bg-slate-800 text-white rounded-full shadow-xl border-2 border-slate-700 flex items-center space-x-2 text-[10px] font-black uppercase tracking-widest active:scale-95 transition-all"
-            title="Menu Jadwal Piket Otomatis"
-          >
-            <Sparkles size={15} className="text-amber-400" />
-            <span>Jadwal Otomatis</span>
-            {unassignedCount > 0 && (
-              <span className="px-1.5 py-0.5 bg-rose-500 text-white rounded-full text-[8px] font-black">
-                {unassignedCount}
-              </span>
-            )}
-          </button>
-        </div>
-      )}
-
       {confirmDialog && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-6 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
           <div className={`bg-white rounded-[32px] shadow-2xl border-2 ${confirmDialog.isDestructive ? 'border-rose-200' : 'border-blue-200'} w-full max-w-xs flex flex-col relative pt-8 animate-in zoom-in-95`}>
@@ -2895,9 +2895,9 @@ export default function App() {
       )}
 
       {showProgressSummary && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-6 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-300">
-          <div className="bg-white rounded-[32px] shadow-2xl border-2 border-purple-200 w-full max-w-sm flex flex-col relative pt-8 animate-in zoom-in-95 max-h-[90vh]">
-            <div className="absolute -top-4 left-0 right-0 px-6 flex justify-between items-center pointer-events-none">
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-300">
+          <div className="bg-white rounded-[28px] shadow-2xl border-2 border-purple-200 w-full max-w-2xl flex flex-col relative pt-8 animate-in zoom-in-95 max-h-[92vh]">
+            <div className="absolute -top-4 left-0 right-0 px-4 sm:px-6 flex justify-between items-center pointer-events-none">
               <div className="pointer-events-auto inline-flex items-center px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest border border-purple-200 bg-purple-50 text-purple-700 shadow-sm">
                 Rekapan Progres
               </div>
@@ -2906,7 +2906,7 @@ export default function App() {
               </button>
             </div>
 
-            <div className="p-6 pt-2 overflow-y-auto flex-1">
+            <div className="px-3.5 sm:px-5 pb-4 pt-2 overflow-y-auto flex-1">
               {TRAINING_MODULES.map(module => {
                 const filtered = locationMasterList.filter(m => m.progress && m.progress[module.key]);
                 const shift1Filtered = filtered.filter(m => getEffectiveShift(m) === 'pagi').sort((a, b) => getHistoryDate(b) - getHistoryDate(a));
@@ -2916,7 +2916,7 @@ export default function App() {
               })}
             </div>
 
-            <div className="p-4 bg-white border-t border-slate-100 rounded-b-[32px] flex flex-col space-y-2 relative">
+            <div className="p-3.5 sm:p-4 bg-white border-t border-slate-100 rounded-b-[28px] flex flex-col space-y-2 relative">
               <button type="button" onClick={() => setShowProgressCopyOptions(!showProgressCopyOptions)} className="w-full py-3.5 bg-purple-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg hover:bg-purple-500 active:scale-95 transition-all flex justify-center items-center space-x-1.5">
                 <Copy size={14} /><span>Salin Teks Progres</span>
               </button>
@@ -3298,4 +3298,4 @@ export default function App() {
       )}
     </div>
   );
-}
+        }
